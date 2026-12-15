@@ -1,5 +1,5 @@
 /**
- * badges-overview-card.js  (v3)
+ * badges-overview-card.js  (v4)
  * ------------------------------------------------------------------
  * App / panneau Home Assistant pour gérer les badges de tous les
  * tableaux de bord depuis un seul endroit.
@@ -1790,6 +1790,147 @@ class BadgesOverviewApp extends HTMLElement {
 // Chaque tag personnalisé doit avoir son propre constructeur (le navigateur
 // refuse d'enregistrer deux fois la même classe sous des noms différents),
 // d'où ces deux sous-classes vides qui héritent du même comportement.
+// ---- v4 : mode avancé (code YAML) dans les fenêtres Créer / Modifier ----
+// Utilise l'éditeur YAML natif de Home Assistant (<ha-yaml-editor>) : aucune
+// dépendance externe. Permet de saisir un badge complet (visibility, color,
+// tap_action, card_mod, ...), pas seulement entité / nom / icône.
+(function () {
+  const P = BadgesOverviewApp.prototype;
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+
+  function yamlSection(app, initial, applyLabel, onApply) {
+    const wrap = document.createElement("div");
+    wrap.className = "yaml-section";
+    wrap.style.cssText =
+      "margin-top:14px;border-top:1px solid var(--divider-color,#ddd);padding-top:10px;";
+    const label = document.createElement("div");
+    label.className = "field-label";
+    label.textContent = "Mode avancé : code YAML du badge";
+    wrap.appendChild(label);
+    const box = document.createElement("div");
+    wrap.appendChild(box);
+    const err = document.createElement("div");
+    err.style.cssText = "color:#b3261e;font-size:12px;min-height:16px;margin-top:4px;";
+    wrap.appendChild(err);
+    const btn = document.createElement("button");
+    btn.className = "btn";
+    btn.textContent = applyLabel;
+    wrap.appendChild(btn);
+
+    let current = clone(initial || { type: "entity" });
+    let valid = true;
+
+    const mount = () => {
+      const ed = document.createElement("ha-yaml-editor");
+      ed.hass = app._hass;
+      ed.defaultValue = current;
+      ed.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
+        const d = ev.detail || {};
+        valid = d.isValid !== false;
+        if (valid) current = d.value;
+        err.textContent = "";
+      });
+      box.appendChild(ed);
+    };
+
+    if (customElements.get("ha-yaml-editor")) {
+      mount();
+    } else {
+      Promise.race([
+        (window.loadCardHelpers ? window.loadCardHelpers() : Promise.resolve()).then(() =>
+          customElements.whenDefined("ha-yaml-editor")
+        ),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4000)),
+      ])
+        .then(mount)
+        .catch(() => {
+          err.textContent = "Éditeur YAML indisponible dans cette version de Home Assistant.";
+        });
+    }
+
+    btn.addEventListener("click", () => {
+      if (!valid) {
+        err.textContent = "YAML invalide : corrige les erreurs signalées.";
+        return;
+      }
+      if (!current || typeof current !== "object" || Array.isArray(current) || !current.type) {
+        err.textContent = "Le badge doit être un objet YAML avec au minimum la clé type.";
+        return;
+      }
+      const msg = onApply(clone(current));
+      if (msg) err.textContent = msg;
+    });
+    return wrap;
+  }
+
+  // Fenêtre "Modifier le badge" : YAML complet du badge édité.
+  const origEdit = P._buildEditPanel;
+  P._buildEditPanel = function () {
+    const overlay = origEdit.call(this);
+    try {
+      const modal = overlay.querySelector(".modal");
+      const { dashIndex, viewIndex, badgeIndex } = this._editing;
+      const view = this._dashboards[dashIndex].config.views[viewIndex];
+      const current = this._normalizeBadge(view.badges[badgeIndex]) || {};
+      const section = yamlSection(this, current, "Appliquer le YAML à ce badge", (cfg) => {
+        view.badges[badgeIndex] = cfg;
+        this._pending.add(dashIndex);
+        this._editing = null;
+        this._editGroupExistingKeys = new Set();
+        this._editGroupNewTargets = new Set();
+        this._buildStructure();
+      });
+      modal.insertBefore(section, modal.querySelector(".modal-actions"));
+    } catch (e) {
+      console.warn("badges-overview: YAML (édition) indisponible", e);
+    }
+    return overlay;
+  };
+
+  // Fenêtre "Créer un badge" : ajoute le badge YAML aux vues cochées
+  // (plusieurs badges sur la même entité sont autorisés).
+  const origCreate = P._buildCreatePanel;
+  P._buildCreatePanel = function () {
+    const overlay = origCreate.call(this);
+    try {
+      const modal = overlay.querySelector(".modal");
+      const section = yamlSection(
+        this,
+        { type: "entity", entity: this._createEntity || "" },
+        "Créer depuis le YAML",
+        (cfg) => {
+          if (!this._createTargets || !this._createTargets.size) {
+            return "Sélectionne au moins une vue ci-dessus.";
+          }
+          this._createTargets.forEach((key) => {
+            const [d, v] = key.split("::").map((n) => parseInt(n, 10));
+            const dash = this._dashboards[d];
+            if (!dash || !dash.config || !dash.config.views) return;
+            const view = dash.config.views[v];
+            if (!view) return;
+            if (!view.badges) view.badges = [];
+            view.badges.push(clone(cfg));
+            this._pending.add(d);
+          });
+          this._creating = false;
+          this._createEntity = null;
+          this._createName = "";
+          this._createIcon = "";
+          this._createShowName = true;
+          this._createTargets = new Set();
+          this._buildStructure();
+          return "";
+        }
+      );
+      modal.insertBefore(section, modal.querySelector(".modal-actions"));
+    } catch (e) {
+      console.warn("badges-overview: YAML (création) indisponible", e);
+    }
+    return overlay;
+  };
+})();
+
 class BadgesOverviewCardEl extends BadgesOverviewApp {}
 class BadgesOverviewPanelEl extends BadgesOverviewApp {}
 

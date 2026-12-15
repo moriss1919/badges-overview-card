@@ -8,6 +8,21 @@ réellement. Permet aussi de **créer**, **éditer**, **affecter à plusieurs
 vues d'un coup** et de **supprimer** des badges directement depuis cette
 page.
 
+## Mode avancé : saisir un badge en YAML (v1.2.0)
+
+Les fenêtres **Créer un badge** et **Modifier le badge** contiennent un
+bloc **« Mode avancé : code YAML du badge »**, basé sur l'éditeur YAML natif
+de Home Assistant (aucune dépendance externe). Il permet de définir un badge
+complet : `visibility`, `color`, `icon`, `tap_action`, `card_mod`, etc.
+
+- **Modifier** : le YAML affiché est la configuration complète du badge ;
+  « Appliquer le YAML à ce badge » le remplace.
+- **Créer** : coche les vues voulues, saisis le YAML, puis « Créer depuis le
+  YAML ». Plusieurs badges sur la même entité sont possibles (utile avec des
+  conditions de visibilité).
+- Comme pour le reste du panneau, les changements restent « en attente »
+  jusqu'à l'enregistrement dans la barre en bas.
+
 ## Installation (recommandée) : via HACS, en tant qu'intégration
 
 Cette méthode n'écrit **rien** dans `configuration.yaml` : tout passe par
